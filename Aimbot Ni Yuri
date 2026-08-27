@@ -1,0 +1,445 @@
+local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+--==================================================
+-- SETTINGS
+--==================================================
+
+local Settings = {
+    Aimbot = false,
+    AdminCheck = true,
+
+    FOV = 150,
+    Smoothness = 0.12,
+    Prediction = 0.08,
+
+    AimPart = "Head",
+    ShowFOV = true
+}
+
+local CurrentTarget = nil
+
+--==================================================
+-- YURI LOADING SCREEN
+--==================================================
+
+local LoadingGui = Instance.new("ScreenGui")
+LoadingGui.Name = "YuriLoading"
+LoadingGui.IgnoreGuiInset = true
+LoadingGui.ResetOnSpawn = false
+LoadingGui.Parent = CoreGui
+
+local Background = Instance.new("Frame")
+Background.Size = UDim2.fromScale(1, 1)
+
+-- 0.8 transparency
+Background.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+Background.BackgroundTransparency = 0.8
+Background.BorderSizePixel = 0
+Background.Parent = LoadingGui
+
+local Text = Instance.new("TextLabel")
+Text.AnchorPoint = Vector2.new(0.5, 0.5)
+Text.Position = UDim2.fromScale(0.5, 0.5)
+Text.Size = UDim2.fromOffset(700, 100)
+Text.BackgroundTransparency = 1
+Text.Text = "yuri aimbot madafaka"
+Text.TextColor3 = Color3.fromRGB(255, 255, 255)
+Text.TextScaled = true
+Text.Font = Enum.Font.GothamBold
+Text.Parent = Background
+
+-- Keep loading screen for 5 seconds
+task.wait(5)
+
+local FadeBackground = TweenService:Create(
+    Background,
+    TweenInfo.new(0.5),
+    {
+        BackgroundTransparency = 1
+    }
+)
+
+local FadeText = TweenService:Create(
+    Text,
+    TweenInfo.new(0.5),
+    {
+        TextTransparency = 1
+    }
+)
+
+FadeBackground:Play()
+FadeText:Play()
+
+task.wait(0.55)
+
+LoadingGui:Destroy()
+
+--==================================================
+-- RAYFIELD
+--==================================================
+
+local Window = Rayfield:CreateWindow({
+    Name = "Yuri",
+    LoadingTitle = "Yuri Aimbot",
+    LoadingSubtitle = "Alkedion PvP",
+
+    ConfigurationSaving = {
+        Enabled = false
+    },
+
+    Discord = {
+        Enabled = false
+    },
+
+    KeySystem = false
+})
+
+local Main = Window:CreateTab("🎯 Aimbot")
+
+local TargetLabel = Main:CreateLabel("Target: None")
+
+--==================================================
+-- AIMBOT TOGGLE
+--==================================================
+
+Main:CreateToggle({
+    Name = "Aimbot",
+    CurrentValue = false,
+
+    Callback = function(value)
+
+        Settings.Aimbot = value
+
+        if not value then
+            CurrentTarget = nil
+            TargetLabel:Set("Target: None")
+        end
+    end
+})
+
+--==================================================
+-- FOV
+--==================================================
+
+Main:CreateSlider({
+    Name = "FOV",
+    Range = {50, 500},
+    Increment = 5,
+    CurrentValue = 150,
+
+    Callback = function(value)
+        Settings.FOV = value
+    end
+})
+
+--==================================================
+-- SMOOTHNESS
+--==================================================
+
+Main:CreateSlider({
+    Name = "Smoothness",
+    Range = {0.02, 0.5},
+    Increment = 0.01,
+    CurrentValue = 0.12,
+
+    Callback = function(value)
+        Settings.Smoothness = value
+    end
+})
+
+--==================================================
+-- PREDICTION
+--==================================================
+
+Main:CreateSlider({
+    Name = "Prediction",
+    Range = {0, 0.3},
+    Increment = 0.01,
+    CurrentValue = 0.08,
+
+    Callback = function(value)
+        Settings.Prediction = value
+    end
+})
+
+--==================================================
+-- AIM PART
+--==================================================
+
+Main:CreateDropdown({
+    Name = "Aim Part",
+
+    Options = {
+        "Head",
+        "HumanoidRootPart",
+        "UpperTorso"
+    },
+
+    CurrentOption = {"Head"},
+
+    Callback = function(option)
+
+        if typeof(option) == "table" then
+            Settings.AimPart = option[1]
+        else
+            Settings.AimPart = option
+        end
+    end
+})
+
+--==================================================
+-- ADMIN CHECK
+--==================================================
+
+Main:CreateToggle({
+    Name = "Admin Check",
+    CurrentValue = true,
+
+    Callback = function(value)
+        Settings.AdminCheck = value
+    end
+})
+
+--==================================================
+-- FOV CIRCLE
+--==================================================
+
+local FOVCircle = Drawing.new("Circle")
+
+FOVCircle.Thickness = 1
+FOVCircle.NumSides = 100
+FOVCircle.Filled = false
+FOVCircle.Color = Color3.fromRGB(170, 80, 255)
+FOVCircle.Transparency = 1
+FOVCircle.Visible = false
+
+--==================================================
+-- ADMIN LIST
+--==================================================
+
+-- Add your own game's staff UserIds here.
+local Admins = {
+    -- [123456789] = true,
+    -- [987654321] = true,
+}
+
+local function IsAdmin(player)
+
+    if not Settings.AdminCheck then
+        return false
+    end
+
+    return Admins[player.UserId] == true
+end
+
+--==================================================
+-- ALIVE CHECK
+--==================================================
+
+local function IsAlive(player)
+
+    if not player.Character then
+        return false
+    end
+
+    local Humanoid =
+        player.Character:FindFirstChildOfClass("Humanoid")
+
+    return Humanoid ~= nil and Humanoid.Health > 0
+end
+
+--==================================================
+-- GET TARGET
+--==================================================
+
+local function GetTarget()
+
+    local ClosestPlayer = nil
+    local ClosestDistance = Settings.FOV
+
+    local Center = Vector2.new(
+        Camera.ViewportSize.X / 2,
+        Camera.ViewportSize.Y / 2
+    )
+
+    for _, Player in ipairs(Players:GetPlayers()) do
+
+        -- Never target yourself
+        if Player == LocalPlayer then
+            continue
+        end
+
+        -- Don't target admins
+        if IsAdmin(Player) then
+            continue
+        end
+
+        -- Don't target dead players
+        if not IsAlive(Player) then
+            continue
+        end
+
+        local Character = Player.Character
+
+        if not Character then
+            continue
+        end
+
+        local Part =
+            Character:FindFirstChild(Settings.AimPart)
+
+        if not Part then
+            continue
+        end
+
+        local ScreenPosition, Visible =
+            Camera:WorldToViewportPoint(Part.Position)
+
+        if Visible and ScreenPosition.Z > 0 then
+
+            local Distance =
+                (
+                    Vector2.new(
+                        ScreenPosition.X,
+                        ScreenPosition.Y
+                    ) - Center
+                ).Magnitude
+
+            if Distance < ClosestDistance then
+
+                ClosestDistance = Distance
+                ClosestPlayer = Player
+
+            end
+        end
+    end
+
+    return ClosestPlayer
+end
+
+--==================================================
+-- SMOOTH AIM
+--==================================================
+
+local function AimAt(Player, DeltaTime)
+
+    if not Player or not Player.Character then
+        return
+    end
+
+    local Part =
+        Player.Character:FindFirstChild(Settings.AimPart)
+
+    if not Part then
+        return
+    end
+
+    local AimPosition = Part.Position
+
+    -- Movement prediction
+    if Part:IsA("BasePart") then
+
+        local Velocity = Part.AssemblyLinearVelocity
+
+        AimPosition =
+            AimPosition +
+            (Velocity * Settings.Prediction)
+    end
+
+    local CurrentCFrame = Camera.CFrame
+
+    local TargetCFrame =
+        CFrame.lookAt(
+            CurrentCFrame.Position,
+            AimPosition
+        )
+
+    -- Smooth, frame-rate independent movement
+    local Alpha =
+        1 - math.exp(
+            -Settings.Smoothness * 60 * DeltaTime
+        )
+
+    Camera.CFrame =
+        CurrentCFrame:Lerp(
+            TargetCFrame,
+            Alpha
+        )
+end
+
+--==================================================
+-- MAIN LOOP
+--==================================================
+
+RunService.RenderStepped:Connect(function(DeltaTime)
+
+    local Center = Vector2.new(
+        Camera.ViewportSize.X / 2,
+        Camera.ViewportSize.Y / 2
+    )
+
+    -- FOV
+    FOVCircle.Position = Center
+    FOVCircle.Radius = Settings.FOV
+
+    FOVCircle.Visible =
+        Settings.Aimbot and Settings.ShowFOV
+
+    -- Aimbot completely controlled by toggle
+    if not Settings.Aimbot then
+
+        CurrentTarget = nil
+        TargetLabel:Set("Target: None")
+
+        return
+    end
+
+    CurrentTarget = GetTarget()
+
+    if CurrentTarget then
+
+        TargetLabel:Set(
+            "Target: " .. CurrentTarget.Name
+        )
+
+        AimAt(
+            CurrentTarget,
+            DeltaTime
+        )
+
+    else
+
+        TargetLabel:Set("Target: None")
+    end
+end)
+
+--==================================================
+-- PLAYER CLEANUP
+--==================================================
+
+Players.PlayerRemoving:Connect(function(Player)
+
+    if CurrentTarget == Player then
+
+        CurrentTarget = nil
+        TargetLabel:Set("Target: None")
+    end
+end)
+
+--==================================================
+-- NOTIFICATION
+--==================================================
+
+Rayfield:Notify({
+    Title = "Yuri",
+    Content = "Add Me On Discord For More Script - shiro0127",
+    Duration = 4
+})
